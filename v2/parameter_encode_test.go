@@ -67,6 +67,113 @@ func checkParInfo(par *ParameterInfo, expPar *ParameterInfo) error {
 //	return nil
 //}
 
+// issue 699: named types whose underlying kind is string or bool (e.g. type MyString string)
+// failed with "unsupported go type" because setDataType matched only the exact built-in types
+func TestSetDataTypeTypeAliasIssue699(t *testing.T) {
+	type aliasString string
+	type aliasBool bool
+	type aliasInt int
+	type aliasFloat float64
+
+	testScenarios := []struct {
+		description string
+		value       interface{}
+		expected    *ParameterInfo
+	}{
+		{
+			description: "named string type",
+			value:       aliasString("this is a test"),
+			expected: &ParameterInfo{
+				DataType:    NCHAR,
+				CharsetForm: 1,
+				ContFlag:    16,
+				CharsetID:   0x230,
+			},
+		},
+		{
+			description: "named bool type",
+			value:       aliasBool(true),
+			expected: &ParameterInfo{
+				DataType: NUMBER,
+				MaxLen:   22,
+			},
+		},
+		{
+			description: "named int type",
+			value:       aliasInt(5),
+			expected: &ParameterInfo{
+				DataType: NUMBER,
+				MaxLen:   22,
+			},
+		},
+		{
+			description: "named float64 type",
+			value:       aliasFloat(10.9),
+			expected: &ParameterInfo{
+				DataType: NUMBER,
+				MaxLen:   22,
+			},
+		},
+		// PLBool and NVarChar are named bool/string types with their own SetDataType:
+		// they must keep their special data types and not be treated as plain bool/string
+		{
+			description: "PLBool keeps Boolean type",
+			value:       PLBool(true),
+			expected: &ParameterInfo{
+				DataType: Boolean,
+				MaxLen:   2,
+			},
+		},
+		{
+			description: "NVarChar keeps national charset",
+			value:       NVarChar("this is a test"),
+			expected: &ParameterInfo{
+				DataType:    NCHAR,
+				CharsetForm: 2,
+				ContFlag:    16,
+				CharsetID:   870,
+			},
+		},
+		// empty arrays dispatch on the element type with a nil value, so the
+		// OracleTypeInterface types must keep their special handling there too
+		{
+			description: "empty PLBool array keeps Boolean type",
+			value:       []PLBool{},
+			expected: &ParameterInfo{
+				DataType: Boolean,
+				MaxLen:   2,
+				Flag:     0x43,
+			},
+		},
+		{
+			description: "empty NVarChar array keeps national charset",
+			value:       []NVarChar{},
+			expected: &ParameterInfo{
+				DataType:    NCHAR,
+				CharsetForm: 2,
+				ContFlag:    16,
+				CharsetID:   870,
+				Flag:        0x43,
+			},
+		},
+	}
+
+	for _, scenario := range testScenarios {
+		t.Run(scenario.description, func(t *testing.T) {
+			par := &ParameterInfo{Direction: Input}
+			err := par.setDataType(conn, reflect.TypeOf(scenario.value), scenario.value)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			err = checkParInfo(par, scenario.expected)
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
 func TestEncodeValue(t *testing.T) {
 	// test input parameters
 	// test number

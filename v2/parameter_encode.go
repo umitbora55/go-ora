@@ -68,6 +68,24 @@ func (par *ParameterInfo) setDataType(conn *Connection, goType reflect.Type, dat
 		return err
 	}
 	switch goType.Kind() {
+	case reflect.String:
+		// data can be nil (e.g. element type of an empty array) so types like
+		// NVarChar may reach here without passing the OracleTypeInterface check above
+		if temp, ok := reflect.New(goType).Elem().Interface().(OracleTypeInterface); ok {
+			return temp.SetDataType(conn, par)
+		}
+		par.DataType = NCHAR
+		par.CharsetForm = 1
+		par.ContFlag = 16
+		par.CharsetID = conn.getDefaultCharsetID()
+		return nil
+	case reflect.Bool:
+		if temp, ok := reflect.New(goType).Elem().Interface().(OracleTypeInterface); ok {
+			return temp.SetDataType(conn, par)
+		}
+		par.DataType = NUMBER
+		par.MaxLen = converters.MAX_LEN_NUMBER
+		return nil
 	case reflect.Array, reflect.Slice:
 		var inVal driver.Value = nil
 		var err error
